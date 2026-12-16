@@ -171,13 +171,44 @@ list=document.getElementById('list'),controls=document.getElementById('controls'
 footer=document.getElementById('footer'),summary=document.getElementById('summary'),
 fmt=document.getElementById('fmt'),qual=document.getElementById('qual'),qval=document.getElementById('qval'),
 maxdim=document.getElementById('maxdim'),goalSel=document.getElementById('goal');
-var files=[],seq=0,busy=false;
+var files=[],seq=0,busy=false,fmtTouched=false;
 window.__pixelfold_results=[];
 function fmtSize(n){if(n<1024)return n+" B";if(n<1048576)return (n/1024).toFixed(1)+" KB";return (n/1048576).toFixed(2)+" MB"}
 function isHeic(f){return /\.hei[cf]$/i.test(f.name)||/hei[cf]/i.test(f.type)}
 // A source that is already lossy-compressed: re-encoding it at a fixed quality can
 // produce a bigger file than the one that went in, so the quality is chosen per file.
 function isLossySource(f){var n=(f.name||'')+' '+(f.type||'');return /hei[cf]/i.test(n)||/webp/i.test(n)||/jpe?g/i.test(n)}
+// A source that carries alpha, sampled coarsely: only used to decide the default format.
+function srcHasAlpha(bmp,f){
+  var n=(f.name||'')+' '+(f.type||'');
+  if(!/png|gif|webp/i.test(n))return Promise.resolve(false);
+  var c=document.createElement('canvas'),w=Math.min(256,bmp.width||256),h=Math.max(1,Math.round((bmp.height||256)*w/(bmp.width||256)));
+  c.width=w;c.height=h;var x=c.getContext('2d');x.clearRect(0,0,w,h);x.drawImage(bmp,0,0,w,h);
+  var d=x.getImageData(0,0,w,h).data;
+  for(var i=3;i<d.length;i+=4){if(d[i]<250)return Promise.resolve(true)}
+  return Promise.resolve(false);
+}
+// A GIF is decoded as its first frame only. Count the frames so the row can say what was dropped.
+function srcGifFrames(f){
+  var n=(f.name||'')+' '+(f.type||'');
+  if(!/gif/i.test(n)||!f.arrayBuffer)return Promise.resolve(0);
+  return f.arrayBuffer().then(function(buf){
+    var d=new Uint8Array(buf);
+    if(d.length<13)return 0;
+    var p=13,flags=d[10];
+    if(flags&0x80)p+=3*(1<<((flags&7)+1));
+    var count=0,guard=0;
+    function subs(){while(p<d.length&&guard++<200000){var s=d[p++];if(s===0)return;p+=s}}
+    while(p<d.length&&guard<200000){
+      var b=d[p++];
+      if(b===0x3B)break;
+      if(b===0x2C){count++;if(p+9>d.length)break;var lf=d[p+8];p+=9;if(lf&0x80)p+=3*(1<<((lf&7)+1));p++;subs();}
+      else if(b===0x21){p++;subs();}
+      else break;
+    }
+    return count;
+  }).catch(function(){return 0});
+}
 function srcLabel(f){var n=(f.name||'')+' '+(f.type||'');if(/hei[cf]/i.test(n))return 'HEIC';if(/webp/i.test(n))return 'WebP';if(/jpe?g/i.test(n))return 'JPEG';if(/png/i.test(n))return 'PNG';if(/gif/i.test(n))return 'GIF';return 'image'}
 function extOf(m){return m==='image/png'?'png':m==='image/webp'?'webp':'jpg'}
 function baseName(n){return n.replace(/\.[^.]+$/,'')}
@@ -233,8 +264,16 @@ function encodeCanvas(bmp,mime,q,cw,ch){
 function process(rec){
   rec.status='working';rec.row.dataset.status='working';rec.spin.style.display='';rec.fit=null;
   var t0=performance.now();
-  var mime=fmt.value,goal=parseInt(goalSel.value,10),qUser=parseInt(qual.value,10)/100;
+  var goal=parseInt(goalSel.value,10),qUser=parseInt(qual.value,10)/100;
   return decodeToBitmap(rec).then(function(bmp){
+    return Promise.all([srcHasAlpha(bmp,rec.file),srcGifFrames(rec.file)]).then(function(probe){
+    var alpha=probe[0],frames=probe[1],mime0=fmt.value;
+    // A source with transparency defaults to WebP, which keeps it and still compresses.
+    // JPG stays available as a deliberate choice, and then the row warns about the alpha.
+    var mime=(alpha&&mime0==='image/jpeg'&&!fmtTouched)?'image/webp':mime0;
+    rec.alphaSwitched=(alpha&&mime!==mime0);
+    rec.alphaLost=(alpha&&mime==='image/jpeg');
+    rec.gifFrames=frames;
     var w=bmp.width,h=bmp.height;
     var maxD=parseInt(maxdim.value,10);
     var scale=1;
@@ -260,17 +299,6 @@ function process(rec){
       return qs;
     }
     function encodeAt(q){return encodeCanvas(bmp,mime,q,dims.w,dims.h)}
-    // JPG has no alpha channel: a transparent PNG drawn onto the white-filled canvas
-    // loses its transparency silently. Sample the bitmap so the row can say so.
-    function hasTransparency(){
-      var n=(rec.file.name||'')+' '+(rec.file.type||'');
-      if(!/png/i.test(n))return Promise.resolve(false);
-      var c=document.createElement('canvas'),w=Math.min(256,bmp.width||256),h=Math.max(1,Math.round((bmp.height||256)*w/(bmp.width||256)));
-      c.width=w;c.height=h;var x=c.getContext('2d');x.clearRect(0,0,w,h);x.drawImage(bmp,0,0,w,h);
-      var d=x.getImageData(0,0,w,h).data;
-      for(var i=3;i<d.length;i+=4){if(d[i]<250)return Promise.resolve(true)}
-      return Promise.resolve(false);
-    }
     // A HEIC file is already efficiently encoded, so re-encoding it at a fixed
     // quality can produce a file several times larger than the one that went in.
     // For lossy output with no target size, use the highest quality that still
@@ -331,9 +359,7 @@ function process(rec){
       rec.fit='fitted';
       return r;
     }):Promise.resolve(null);
-    var alphaProbe=(mime==='image/jpeg')?hasTransparency():Promise.resolve(false);
-    return Promise.all([chosen.then(function(c){return c||fitLoop(0)}),alphaProbe]).then(function(both){
-      var r=both[0];rec.alphaLost=both[1]&&mime==='image/jpeg';
+    return chosen.then(function(c){return c||fitLoop(0)}).then(function(r){
       if(!r.blob)throw new Error('encode failed');
       if(bmp.close)bmp.close();
       var inSize=rec.file.size,outSize=r.blob.size;
@@ -367,7 +393,9 @@ function process(rec){
         }
         notes.push(nf);
       }
-      if(rec.alphaLost)notes.push('This PNG has transparent areas, and '+ext+' has no alpha channel, so they were filled white. Choose PNG or WebP to keep the transparency.');
+      if(rec.alphaSwitched)notes.push('This '+src+' has transparent areas, so it was saved as '+ext+' to keep them. JPG would have filled them white.');
+      if(rec.alphaLost)notes.push('This '+src+' has transparent areas, and JPG has no alpha channel, so they were filled white. Choose WebP or PNG to keep the transparency.');
+      if(rec.gifFrames>1)notes.push('This GIF has '+rec.gifFrames+' frames, and only the first one is kept.');
       var note=notes.join(' ');
       rec.stats.innerHTML=fmtSize(inSize)+' &rarr; <b class="'+cls+'">'+fmtSize(outSize)+'</b>'+pctTxt+' &middot; '+ext+' &middot; '+dims.w+'&times;'+dims.h+extra;
       if(rec.noteEl){rec.noteEl.remove();rec.noteEl=null}
@@ -377,6 +405,7 @@ function process(rec){
       rec.status='done';rec.row.dataset.status='done';
       window.__pixelfold_results.push({name:rec.file.name,inSize:inSize,inType:rec.file.type||(isHeic(rec.file)?'heic':'?'),outSize:outSize,outType:mime,w:w,h:h,outW:dims.w,outH:dims.h,q:r.q,fit:rec.fit||null,alt:r.alt||null,ms:Math.round(performance.now()-t0),status:'done'});
       updateSummary();
+    });
     });
   }).catch(function(e){
     rec.status='error';rec.row.dataset.status='error';rec.spin.style.display='none';
@@ -414,7 +443,7 @@ function reprocessAll(){
 }
 qual.addEventListener('input',function(){qval.textContent=qual.value});
 qual.addEventListener('change',reprocessAll);
-fmt.addEventListener('change',reprocessAll);
+fmt.addEventListener('change',function(){fmtTouched=true;reprocessAll()});
 maxdim.addEventListener('change',reprocessAll);
 goalSel.addEventListener('change',reprocessAll);
 function openPicker(){filein.click()}
