@@ -44,7 +44,10 @@ h1{font-size:clamp(24px,5.4vw,34px);font-weight:800;letter-spacing:-.01em;margin
 .rownote{margin:-6px 2px 2px;padding:0 2px;font-size:12.5px;line-height:1.5;color:var(--muted);max-width:52ch}
 .row .act{flex:none;display:flex;align-items:center;gap:8px}
 .row .dl{min-height:44px;display:inline-flex;align-items:center;justify-content:center;padding:9px 14px;background:var(--accent);color:#fff;border-radius:9px;font-size:13.5px;font-weight:700;text-decoration:none;white-space:nowrap}
-.row .dl[disabled]{background:#D8CFC4;pointer-events:none}
+.row .dl[disabled]{background:transparent;border:1.5px dashed #C9BFB2;color:var(--muted);pointer-events:none}
+.saidsaved{margin:-6px 2px 2px;padding:0 2px;font-size:12.5px;color:var(--ok);font-weight:650}
+#destnote{display:none;margin-top:10px;text-align:center;color:var(--muted);font-size:12.5px;max-width:44ch;margin-left:auto;margin-right:auto}
+#destnote.show{display:block}
 .spin{width:18px;height:18px;border:2.5px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:sp .7s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
 .row .errtxt{color:var(--err);font-size:12.5px}
@@ -102,6 +105,7 @@ footer.site{margin-top:48px;text-align:center;color:var(--muted);font-size:12.5p
 <button id="clearbtn" type="button">Clear</button>
 </div>
 <div id="summary"></div>
+<div id="destnote">Saved files keep the name shown here. Where they land is up to your browser.</div>
 
 <section class="seo">
 <h2>How to convert HEIC to JPG</h2>
@@ -168,7 +172,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 "use strict";
 var drop=document.getElementById('drop'),filein=document.getElementById('filein'),
 list=document.getElementById('list'),controls=document.getElementById('controls'),
-footer=document.getElementById('footer'),summary=document.getElementById('summary'),
+footer=document.getElementById('footer'),summary=document.getElementById('summary'),destnote=document.getElementById('destnote'),
 fmt=document.getElementById('fmt'),qual=document.getElementById('qual'),qval=document.getElementById('qval'),
 maxdim=document.getElementById('maxdim'),goalSel=document.getElementById('goal');
 var files=[],seq=0,busy=false,fmtTouched=false;
@@ -220,7 +224,7 @@ function addFiles(listLike){
     var rec={id:++seq,file:f,status:'queued',row:null};
     files.push(rec);renderRow(rec);added=true;
   }
-  if(added){controls.classList.add('show');footer.classList.add('show');pump();}
+  if(added){controls.classList.add('show');footer.classList.add('show');destnote.classList.add('show');pump();}
 }
 function renderRow(rec){
   var row=document.createElement('div');row.className='row';row.dataset.id=rec.id;row.dataset.status='queued';
@@ -231,11 +235,21 @@ function renderRow(rec){
   st.textContent=fmtSize(rec.file.size)+(isHeic(rec.file)?' · HEIC':'')+(files.length>1?' · queued…':'');
   var act=document.createElement('div');act.className='act';
   var sp=document.createElement('div');sp.className='spin';sp.style.display='none';
-  var dl=document.createElement('a');dl.className='dl';dl.textContent='Save';dl.setAttribute('disabled','');
+  var dl=document.createElement('a');dl.className='dl';dl.textContent='Save';dl.setAttribute('disabled','');dl.setAttribute('aria-disabled','true');
   meta.appendChild(nm);meta.appendChild(st);act.appendChild(sp);act.appendChild(dl);
   row.appendChild(img);row.appendChild(meta);row.appendChild(act);
   list.appendChild(row);
   rec.row=row;rec.thumb=img;rec.stats=st;rec.spin=sp;rec.dl=dl;
+  // The name is the one thing about a saved file that is the same on every
+  // browser, so the confirmation says it. Where it lands is the browser's call.
+  dl.addEventListener('click',function(){
+    if(dl.hasAttribute('disabled')||!rec.outName)return;
+    if(!rec.savedEl){
+      var sv=document.createElement('div');sv.className='saidsaved';sv.setAttribute('aria-live','polite');
+      (rec.noteEl||rec.row).insertAdjacentElement('afterend',sv);rec.savedEl=sv;
+    }
+    rec.savedEl.textContent=rec.outName+' saved';
+  });
 }
 function pump(){if(busy)return;var next=null;
   for(var i=0;i<files.length;i++){if(files[i].status==='queued'){next=files[i];break}}
@@ -404,7 +418,7 @@ function process(rec){
       rec.stats.innerHTML=fmtSize(inSize)+' &rarr; <b class="'+cls+'">'+fmtSize(outSize)+'</b>'+pctTxt+' &middot; '+ext+' &middot; '+dims.w+'&times;'+dims.h+extra;
       if(rec.noteEl){rec.noteEl.remove();rec.noteEl=null}
       if(note){var nd=document.createElement('div');nd.className='rownote';nd.textContent=note;rec.row.insertAdjacentElement('afterend',nd);rec.noteEl=nd}
-      rec.dl.removeAttribute('disabled');rec.dl.href=rec.url;rec.dl.download=outName;
+      rec.dl.removeAttribute('disabled');rec.dl.removeAttribute('aria-disabled');rec.dl.href=rec.url;rec.dl.download=outName;rec.dl.setAttribute('aria-label','Save '+outName);
       rec.spin.style.display='none';
       rec.status='done';rec.row.dataset.status='done';
       window.__pixelfold_results.push({name:rec.file.name,inSize:inSize,inType:rec.file.type||(isHeic(rec.file)?'heic':'?'),outSize:outSize,outType:mime,w:w,h:h,outW:dims.w,outH:dims.h,q:r.q,fit:rec.fit||null,alt:r.alt||null,ms:Math.round(performance.now()-t0),status:'done'});
@@ -413,8 +427,9 @@ function process(rec){
     });
   }).catch(function(e){
     rec.status='error';rec.row.dataset.status='error';rec.spin.style.display='none';
-    rec.stats.innerHTML='<span class="errtxt">Could not convert this file'+(e&&e.message?': '+e.message:'')+'</span>';
-    window.__pixelfold_results.push({name:rec.file.name,status:'error',error:String(e)});
+    var why=(e&&(e.message||e.code))||e;
+    rec.stats.innerHTML=fmtSize(rec.file.size)+' &middot; <span class="errtxt">This '+srcLabel(rec.file)+' could not be read. The file may be damaged, or it may not be a '+srcLabel(rec.file)+' at all. Nothing was saved.</span>';
+    window.__pixelfold_results.push({name:rec.file.name,status:'error',error:String(why)});
   });
 }
 function dedupeName(name,self){
@@ -441,6 +456,7 @@ function reprocessAll(){
       f.stats.textContent=fmtSize(f.file.size)+(isHeic(f.file)?' · HEIC':'');
       f.dl.setAttribute('disabled','');f.outName=null;
       if(f.noteEl){f.noteEl.remove();f.noteEl=null}
+      if(f.savedEl){f.savedEl.remove();f.savedEl=null}
     }
   }
   pump();
@@ -462,7 +478,7 @@ document.addEventListener('paste',function(e){if(e.clipboardData&&e.clipboardDat
 document.getElementById('clearbtn').addEventListener('click',function(){
   for(var i=0;i<files.length;i++){if(files[i].url)URL.revokeObjectURL(files[i].url)}
   files=[];window.__pixelfold_results=[];list.innerHTML='';summary.textContent='';
-  controls.classList.remove('show');footer.classList.remove('show');
+  controls.classList.remove('show');footer.classList.remove('show');destnote.classList.remove('show');
 });
 document.getElementById('zipbtn').addEventListener('click',function(){
   var zip=new JSZip(),n=0;
