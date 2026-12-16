@@ -227,7 +227,8 @@ function renderRow(rec){
   var img=document.createElement('img');img.alt='';
   var meta=document.createElement('div');meta.className='meta';
   var nm=document.createElement('div');nm.className='name';nm.textContent=rec.file.name;
-  var st=document.createElement('div');st.className='stats';st.textContent=fmtSize(rec.file.size)+(isHeic(rec.file)?' · HEIC':'');
+  var st=document.createElement('div');st.className='stats';st.setAttribute('aria-live','polite');
+  st.textContent=fmtSize(rec.file.size)+(isHeic(rec.file)?' · HEIC':'')+(files.length>1?' · queued…':'');
   var act=document.createElement('div');act.className='act';
   var sp=document.createElement('div');sp.className='spin';sp.style.display='none';
   var dl=document.createElement('a');dl.className='dl';dl.textContent='Save';dl.setAttribute('disabled','');
@@ -263,9 +264,12 @@ function encodeCanvas(bmp,mime,q,cw,ch){
 }
 function process(rec){
   rec.status='working';rec.row.dataset.status='working';rec.spin.style.display='';rec.fit=null;
+  var base=fmtSize(rec.file.size)+(isHeic(rec.file)?' · HEIC':'');
+  rec.stats.textContent=base+' · '+(isHeic(rec.file)?'decoding HEIC…':'reading…');
   var t0=performance.now();
   var goal=parseInt(goalSel.value,10),qUser=parseInt(qual.value,10)/100;
   return decodeToBitmap(rec).then(function(bmp){
+    rec.stats.textContent=base+' · compressing…';
     return Promise.all([srcHasAlpha(bmp,rec.file),srcGifFrames(rec.file)]).then(function(probe){
     var alpha=probe[0],frames=probe[1],mime0=fmt.value;
     // A source with transparency defaults to WebP, which keeps it and still compresses.
