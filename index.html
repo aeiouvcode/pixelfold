@@ -39,6 +39,8 @@ h1{font-size:clamp(24px,5.4vw,34px);font-weight:800;letter-spacing:-.01em;margin
 .row .stats{font-size:12.5px;color:var(--muted);margin-top:2px;font-variant-numeric:tabular-nums}
 .row .stats b.saved{color:var(--ok);font-weight:700}
 .row .stats b.worse{color:var(--err);font-weight:700}
+.row .stats b.plain{color:var(--ink);font-weight:700}
+.rownote{margin:-6px 2px 2px;padding:0 2px;font-size:12.5px;line-height:1.5;color:var(--muted);max-width:52ch}
 .row .act{flex:none;display:flex;align-items:center;gap:8px}
 .row .dl{padding:9px 14px;background:var(--accent);color:#fff;border-radius:9px;font-size:13.5px;font-weight:700;text-decoration:none;white-space:nowrap}
 .row .dl[disabled]{background:#D8CFC4;pointer-events:none}
@@ -84,7 +86,7 @@ footer.site{margin-top:48px;text-align:center;color:var(--muted);font-size:12.5p
 
 <div id="controls">
 <div class="ctl"><label for="fmt">Output format</label>
-<select id="fmt"><option value="image/jpeg" selected>JPG &mdash; smallest</option><option value="image/webp">WebP &mdash; modern</option><option value="image/png">PNG &mdash; lossless</option></select></div>
+<select id="fmt"><option value="image/jpeg" selected>JPG &mdash; most compatible</option><option value="image/webp">WebP &mdash; modern</option><option value="image/png">PNG &mdash; lossless</option></select></div>
 <div class="ctl"><label for="qual">Quality <span class="qval" id="qval">82</span></label>
 <input type="range" id="qual" min="40" max="100" value="82"></div>
 <div class="ctl"><label for="maxdim">Max size</label>
@@ -224,7 +226,7 @@ function encodeCanvas(bmp,mime,q,cw,ch){
   return new Promise(function(res){_cv.toBlob(function(b){res(b)},mime,mime==='image/png'?undefined:q)});
 }
 function process(rec){
-  rec.status='working';rec.row.dataset.status='working';rec.spin.style.display='';
+  rec.status='working';rec.row.dataset.status='working';rec.spin.style.display='';rec.fit=null;
   var t0=performance.now();
   var mime=fmt.value,goal=parseInt(goalSel.value,10),qUser=parseInt(qual.value,10)/100;
   return decodeToBitmap(rec).then(function(bmp){
@@ -252,6 +254,49 @@ function process(rec){
       while(q>0.34&&qs.length<6){q=Math.max(0.30,q*0.7);qs.push(q)}
       return qs;
     }
+    function encodeAt(q){return encodeCanvas(bmp,mime,q,dims.w,dims.h)}
+    // A HEIC file is already efficiently encoded, so re-encoding it at a fixed
+    // quality can produce a file several times larger than the one that went in.
+    // For lossy output with no target size, use the highest quality that still
+    // lands at or below the source size. If no quality does, keep the smallest
+    // we can make and say so on the row instead of reporting a silent inflation.
+    function chooseQualityForSource(inSize){
+      var floor=Math.max(0.05,parseInt(qual.min,10)/100||0.30),top=Math.min(1,Math.max(floor,qUser));
+      var qs=[top],q=top;
+      while(q>floor){q=Math.max(floor,q*0.85);if(q<qs[qs.length-1])qs.push(q)}
+      var i=0,smallest=null,tooBig=null;
+      function step(){
+        if(i>=qs.length)return Promise.resolve(null);
+        var qq=qs[i++];
+        return encodeAt(qq).then(function(b){
+          if(!smallest||b.size<smallest.blob.size)smallest={blob:b,q:qq};
+          if(b.size<=inSize)return{blob:b,q:qq,over:tooBig};
+          tooBig=qq;
+          return step();
+        });
+      }
+      function refine(fit,over,rounds){
+        if(over===null||fit.q-over<0.015||rounds<=0)return Promise.resolve(fit);
+        var mid=Math.round((fit.q+over)*500)/1000;
+        return encodeAt(mid).then(function(b){
+          if(b.size<=inSize)return refine({blob:b,q:mid,over:over},over,rounds-1);
+          return refine(fit,mid,rounds-1);
+        });
+      }
+      return step().then(function(r){
+        if(r)return refine(r,r.over,2);
+        return{blob:smallest.blob,q:smallest.q,over:null,noFit:true};
+      });
+    }
+    // When the chosen format cannot beat the source, measure the other lossy
+    // format at the same quality so the row can offer a real number.
+    function probeOtherFormat(best){
+      var alt=(mime==='image/jpeg')?'image/webp':'image/jpeg';
+      return encodeCanvas(bmp,alt,best.q,dims.w,dims.h).then(function(b){
+        best.alt={mime:alt,size:b.size,q:best.q};
+        return best;
+      },function(){return best});
+    }
     function fitLoop(round){
       var qs=(mime==='image/png'||goal<=0)?[qUser]:ladder(qUser*Math.pow(0.7,round));
       return tryQualities(qs).then(function(r){
@@ -263,7 +308,14 @@ function process(rec){
         return fitLoop(round+1);
       });
     }
-    return fitLoop(0).then(function(r){
+    var heicSource=isHeic(rec.file),inSize0=rec.file.size;
+    var sourceFit=(heicSource&&goal<=0&&mime!=='image/png');
+    var chosen=sourceFit?chooseQualityForSource(inSize0).then(function(r){
+      if(r.noFit){rec.fit='none';return probeOtherFormat(r)}
+      rec.fit='fitted';
+      return r;
+    }):Promise.resolve(null);
+    return chosen.then(function(c){return c||fitLoop(0)}).then(function(r){
       if(!r.blob)throw new Error('encode failed');
       if(bmp.close)bmp.close();
       var inSize=rec.file.size,outSize=r.blob.size;
@@ -276,11 +328,27 @@ function process(rec){
       var extra='';
       if(mime!=='image/png')extra=' &middot; q'+Math.round(r.q*100);
       if(mime==='image/png'&&goal>0)extra=' &middot; PNG is lossless, target ignored';
-      rec.stats.innerHTML=fmtSize(inSize)+' &rarr; <b class="'+(saved?'saved':'worse')+'">'+fmtSize(outSize)+'</b> ('+(saved?'-':'+')+Math.abs(pct)+'%) &middot; '+extOf(mime).toUpperCase()+' &middot; '+dims.w+'&times;'+dims.h+extra;
+      var ext=extOf(mime).toUpperCase();
+      if(rec.fit==='fitted'&&r.q<qUser)extra+=' auto';
+      var cls=saved?'saved':(rec.fit==='none'?'plain':'worse');
+      var pctTxt=saved?' (-'+Math.abs(pct)+'%)':(rec.fit==='none'?'':' (+'+Math.abs(pct)+'%)');
+      var note='';
+      if(rec.fit==='none'){
+        note='No '+ext+' quality gets this HEIC under '+fmtSize(inSize)+'. The smallest is '+fmtSize(outSize)+' at q'+Math.round(r.q*100);
+        if(r.alt){
+          var altName=extOf(r.alt.mime).toUpperCase();
+          note+=r.alt.size<=inSize
+            ?', but '+altName+' at q'+Math.round(r.alt.q*100)+' gives '+fmtSize(r.alt.size)+', which is under the original. Switch the output format to '+altName+' for a smaller file.'
+            :', and '+altName+' at q'+Math.round(r.alt.q*100)+' gives '+fmtSize(r.alt.size)+', also bigger. This HEIC is already the smallest file.';
+        }
+      }
+      rec.stats.innerHTML=fmtSize(inSize)+' &rarr; <b class="'+cls+'">'+fmtSize(outSize)+'</b>'+pctTxt+' &middot; '+ext+' &middot; '+dims.w+'&times;'+dims.h+extra;
+      if(rec.noteEl){rec.noteEl.remove();rec.noteEl=null}
+      if(note){var nd=document.createElement('div');nd.className='rownote';nd.textContent=note;rec.row.insertAdjacentElement('afterend',nd);rec.noteEl=nd}
       rec.dl.removeAttribute('disabled');rec.dl.href=rec.url;rec.dl.download=outName;
       rec.spin.style.display='none';
       rec.status='done';rec.row.dataset.status='done';
-      window.__pixelfold_results.push({name:rec.file.name,inSize:inSize,inType:rec.file.type||(isHeic(rec.file)?'heic':'?'),outSize:outSize,outType:mime,w:w,h:h,outW:dims.w,outH:dims.h,q:r.q,ms:Math.round(performance.now()-t0),status:'done'});
+      window.__pixelfold_results.push({name:rec.file.name,inSize:inSize,inType:rec.file.type||(isHeic(rec.file)?'heic':'?'),outSize:outSize,outType:mime,w:w,h:h,outW:dims.w,outH:dims.h,q:r.q,fit:rec.fit||null,alt:r.alt||null,ms:Math.round(performance.now()-t0),status:'done'});
       updateSummary();
     });
   }).catch(function(e){
@@ -298,10 +366,10 @@ function dedupeName(name,self){
   return c;
 }
 function updateSummary(){
-  var done=0,tin=0,tout=0;
-  for(var i=0;i<files.length;i++){var f=files[i];if(f.status==='done'){done++;tin+=f.file.size;tout+=f.blob.size}}
+  var done=0,tin=0,tout=0,nofit=0;
+  for(var i=0;i<files.length;i++){var f=files[i];if(f.status==='done'){done++;tin+=f.file.size;tout+=f.blob.size;if(f.fit==='none')nofit++}}
   if(done>0){var pct=Math.round((1-tout/tin)*100);
-    summary.textContent=done+' of '+files.length+' converted · '+fmtSize(tin)+' → '+fmtSize(tout)+' ('+(pct>=0?'-':'+')+Math.abs(pct)+'%)';
+    summary.textContent=done+' of '+files.length+' converted · '+fmtSize(tin)+' → '+fmtSize(tout)+' ('+(pct>=0?'-':'+')+Math.abs(pct)+'%)'+(nofit?' · '+nofit+(nofit===1?' file was':' files were')+' already smaller than any re-encode':'');
   }else summary.textContent='';
 }
 function reprocessAll(){
@@ -312,6 +380,7 @@ function reprocessAll(){
       f.status='queued';f.row.dataset.status='queued';
       f.stats.textContent=fmtSize(f.file.size)+(isHeic(f.file)?' · HEIC':'');
       f.dl.setAttribute('disabled','');f.outName=null;
+      if(f.noteEl){f.noteEl.remove();f.noteEl=null}
     }
   }
   pump();
