@@ -333,6 +333,12 @@ function process(rec){
       var cls=saved?'saved':(rec.fit==='none'?'plain':'worse');
       var pctTxt=saved?' (-'+Math.abs(pct)+'%)':(rec.fit==='none'?'':' (+'+Math.abs(pct)+'%)');
       var note='';
+      if(rec.fit===null&&heicSource&&goal>0&&mime!=='image/png'&&outSize>inSize){
+        // Target-size mode aimed at a ceiling above the source: the output can
+        // only grow, and the reason is the format, not the settings.
+        var goalLabel=goalSel.options[goalSel.selectedIndex].text;
+        note='Your target ('+goalLabel+') is above the '+fmtSize(inSize)+' original, and '+ext+' is less efficient than HEIC, so no '+ext+' setting comes out smaller than this file. Keeping the HEIC is smaller.';
+      }
       if(rec.fit==='none'){
         note='No '+ext+' quality gets this HEIC under '+fmtSize(inSize)+'. The smallest is '+fmtSize(outSize)+' at q'+Math.round(r.q*100);
         if(r.alt){
