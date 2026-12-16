@@ -56,9 +56,12 @@ h1{font-size:clamp(24px,5.4vw,34px);font-weight:800;letter-spacing:-.01em;margin
 .row .errtxt{color:var(--err);font-size:12.5px}
 #footer{display:none;margin-top:18px;gap:10px;flex-wrap:wrap}
 #footer.show{display:flex}
-#footer button{flex:1;min-width:150px;min-height:44px;padding:13px;border-radius:11px;font-size:15px;font-weight:700;border:0;cursor:pointer}
+#footer button{flex:1;min-width:120px;min-height:44px;padding:13px;border-radius:11px;font-size:15px;font-weight:700;border:0;cursor:pointer}
+#footer #zipbtn{flex:1 1 100%;min-width:100%}
 #zipbtn{background:var(--ink);color:#fff}
 #clearbtn{background:transparent;color:var(--muted);border:1px solid var(--border)}
+#stopbtn{background:transparent;color:var(--ink);border:1px solid #C9BFB2}
+#stopbtn[hidden]{display:none}
 #summary{margin-top:14px;text-align:center;color:var(--muted);font-size:13.5px;font-variant-numeric:tabular-nums}
 section.seo{max-width:640px;margin:44px auto 0}
 section.seo h2{font-size:20px;font-weight:800;margin:30px 0 8px}
@@ -105,6 +108,7 @@ footer.site{margin-top:48px;text-align:center;color:var(--muted);font-size:12.5p
 <div id="list"></div>
 <div id="footer">
 <button id="zipbtn" type="button">Download all as .zip</button>
+<button id="stopbtn" type="button" hidden>Stop</button>
 <button id="clearbtn" type="button">Clear</button>
 </div>
 <div id="summary"></div>
@@ -175,7 +179,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 "use strict";
 var drop=document.getElementById('drop'),filein=document.getElementById('filein'),
 list=document.getElementById('list'),controls=document.getElementById('controls'),
-footer=document.getElementById('footer'),summary=document.getElementById('summary'),destnote=document.getElementById('destnote'),
+footer=document.getElementById('footer'),summary=document.getElementById('summary'),destnote=document.getElementById('destnote'),stopbtn=document.getElementById('stopbtn'),
 fmt=document.getElementById('fmt'),qual=document.getElementById('qual'),qval=document.getElementById('qval'),
 maxdim=document.getElementById('maxdim'),goalSel=document.getElementById('goal');
 var files=[],seq=0,busy=false,fmtTouched=false;
@@ -251,6 +255,27 @@ function renderRow(rec){
     confirmSaved(rec,rec.outName);
   });
 }
+var STOPPED={stopped:true};
+function stopWork(){
+  // Stop means stop: rows not yet started never start, and the row in flight abandons its
+  // result at the next await instead of finishing into a list that no longer exists.
+  for(var i=0;i<files.length;i++){
+    var f=files[i];
+    if(f.status==='queued'){
+      f.status='stopped';f.row.dataset.status='stopped';
+      f.stats.textContent=fmtSize(f.file.size)+(isHeic(f.file)?' · HEIC':'')+' · stopped. Change a setting to convert it.';
+    }else if(f.status==='working'){
+      f.stopped=true;
+      f.stats.textContent=f.stats.textContent.replace(/ · (decoding HEIC…|reading…|compressing…)$/,'')+' · stopping…';
+    }
+  }
+  updateStop();updateSummary();
+}
+function updateStop(){
+  var any=false;
+  for(var i=0;i<files.length;i++){if(files[i].status==='queued'||files[i].status==='working'){any=true;break}}
+  stopbtn.hidden=!any;
+}
 function confirmSaved(rec,name){
   if(!rec.savedEl){
     var sv=document.createElement('div');sv.className='saidsaved';sv.setAttribute('aria-live','polite');
@@ -260,8 +285,9 @@ function confirmSaved(rec,name){
 }
 function pump(){if(busy)return;var next=null;
   for(var i=0;i<files.length;i++){if(files[i].status==='queued'){next=files[i];break}}
-  if(!next){updateSummary();return}
-  busy=true;process(next).then(function(){busy=false;pump()},function(){busy=false;pump()});
+  if(!next){updateStop();updateSummary();return}
+  busy=true;updateStop();
+  process(next).then(function(){busy=false;pump()},function(){busy=false;pump()});
 }
 function decodeToBitmap(rec){
   var f=rec.file;
@@ -290,6 +316,7 @@ function process(rec){
   var t0=performance.now();
   var goal=parseInt(goalSel.value,10),qUser=parseInt(qual.value,10)/100;
   return decodeToBitmap(rec).then(function(bmp){
+    if(rec.stopped){if(bmp.close)bmp.close();return Promise.reject(STOPPED)}
     rec.stats.textContent=base+' · compressing…';
     return Promise.all([srcHasAlpha(bmp,rec.file),srcGifFrames(rec.file)]).then(function(probe){
     var alpha=probe[0],frames=probe[1],mime0=fmt.value;
@@ -308,6 +335,7 @@ function process(rec){
     function tryQualities(qs){
       var i=0,last=null,lastQ=qs[qs.length-1];
       function next(){
+        if(rec.stopped)return Promise.reject(STOPPED);
         if(i>=qs.length)return{blob:last,q:lastQ};
         var q=qs[i++];
         return enc(q).then(function(b){
@@ -323,7 +351,7 @@ function process(rec){
       while(q>0.34&&qs.length<6){q=Math.max(0.30,q*0.7);qs.push(q)}
       return qs;
     }
-    function encodeAt(q){return encodeCanvas(bmp,mime,q,dims.w,dims.h)}
+    function encodeAt(q){if(rec.stopped)return Promise.reject(STOPPED);return encodeCanvas(bmp,mime,q,dims.w,dims.h)}
     // A HEIC file is already efficiently encoded, so re-encoding it at a fixed
     // quality can produce a file several times larger than the one that went in.
     // For lossy output with no target size, use the highest quality that still
@@ -335,6 +363,7 @@ function process(rec){
       while(q>floor){q=Math.max(floor,q*0.85);if(q<qs[qs.length-1])qs.push(q)}
       var i=0,smallest=null,tooBig=null;
       function step(){
+        if(rec.stopped)return Promise.reject(STOPPED);
         if(i>=qs.length)return Promise.resolve(null);
         var qq=qs[i++];
         return encodeAt(qq).then(function(b){
@@ -345,6 +374,7 @@ function process(rec){
         });
       }
       function refine(fit,over,rounds){
+        if(rec.stopped)return Promise.reject(STOPPED);
         if(over===null||fit.q-over<0.015||rounds<=0)return Promise.resolve(fit);
         var mid=Math.round((fit.q+over)*500)/1000;
         return encodeAt(mid).then(function(b){
@@ -385,6 +415,7 @@ function process(rec){
       return r;
     }):Promise.resolve(null);
     return chosen.then(function(c){return c||fitLoop(0)}).then(function(r){
+      if(rec.stopped)throw STOPPED;
       if(!r.blob)throw new Error('encode failed');
       if(bmp.close)bmp.close();
       var inSize=rec.file.size,outSize=r.blob.size;
@@ -455,6 +486,12 @@ function process(rec){
     });
     });
   }).catch(function(e){
+    if(e===STOPPED){
+      rec.status='stopped';rec.row.dataset.status='stopped';rec.spin.style.display='none';
+      rec.stats.textContent=base+' · stopped. Change a setting to convert it.';
+      updateStop();updateSummary();
+      return;
+    }
     rec.status='error';rec.row.dataset.status='error';rec.spin.style.display='none';
     var why=(e&&(e.message||e.code))||e;
     rec.stats.innerHTML=fmtSize(rec.file.size)+' &middot; <span class="errtxt">This '+srcLabel(rec.file)+' could not be read. The file may be damaged, or it may not be a '+srcLabel(rec.file)+' at all. Nothing was saved.</span>';
@@ -479,8 +516,9 @@ function updateSummary(){
 function reprocessAll(){
   window.__pixelfold_results=[];
   for(var i=0;i<files.length;i++){var f=files[i];
-    if(f.status==='done'||f.status==='error'||f.status==='working'){
+    if(f.status==='done'||f.status==='error'||f.status==='stopped'||f.status==='working'){
       if(f.status==='working')continue;
+      f.stopped=false;
       f.status='queued';f.row.dataset.status='queued';
       f.stats.textContent=fmtSize(f.file.size)+(isHeic(f.file)?' · HEIC':'');
       f.dl.setAttribute('disabled','');f.outName=null;
@@ -507,10 +545,12 @@ filein.addEventListener('change',function(){addFiles(filein.files);filein.value=
 ['dragleave','drop'].forEach(function(ev){drop.addEventListener(ev,function(e){e.preventDefault();drop.classList.remove('over')})});
 drop.addEventListener('drop',function(e){if(e.dataTransfer)addFiles(e.dataTransfer.files)});
 document.addEventListener('paste',function(e){if(e.clipboardData&&e.clipboardData.files&&e.clipboardData.files.length)addFiles(e.clipboardData.files)});
+stopbtn.addEventListener('click',stopWork);
 document.getElementById('clearbtn').addEventListener('click',function(){
+  stopWork();
   for(var i=0;i<files.length;i++){if(files[i].url)URL.revokeObjectURL(files[i].url)}
   files=[];window.__pixelfold_results=[];list.innerHTML='';summary.textContent='';
-  controls.classList.remove('show');footer.classList.remove('show');destnote.classList.remove('show');
+  controls.classList.remove('show');footer.classList.remove('show');destnote.classList.remove('show');updateStop();
 });
 document.getElementById('zipbtn').addEventListener('click',function(){
   var zip=new JSZip(),n=0;
