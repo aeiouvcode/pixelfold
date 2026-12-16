@@ -29,7 +29,8 @@ h1{font-size:clamp(24px,5.4vw,34px);font-weight:800;letter-spacing:-.01em;margin
 .ctl{display:flex;flex-direction:column;gap:4px;flex:1;min-width:130px}
 .ctl label{font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
 .ctl select,.ctl input[type=range]{width:100%}
-.ctl select{padding:9px 10px;border:1px solid var(--border);border-radius:9px;background:#fff;font-size:14.5px;color:var(--ink)}
+.ctl input[type=range]{height:44px}
+.ctl select{min-height:44px;padding:9px 10px;border:1px solid var(--border);border-radius:9px;background:#fff;font-size:14.5px;color:var(--ink)}
 .ctl .qval{font-variant-numeric:tabular-nums;color:var(--ink)}
 #list{margin-top:18px;display:flex;flex-direction:column;gap:10px}
 .row{display:flex;gap:12px;align-items:center;background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:10px 12px}
@@ -42,14 +43,14 @@ h1{font-size:clamp(24px,5.4vw,34px);font-weight:800;letter-spacing:-.01em;margin
 .row .stats b.plain{color:var(--ink);font-weight:700}
 .rownote{margin:-6px 2px 2px;padding:0 2px;font-size:12.5px;line-height:1.5;color:var(--muted);max-width:52ch}
 .row .act{flex:none;display:flex;align-items:center;gap:8px}
-.row .dl{padding:9px 14px;background:var(--accent);color:#fff;border-radius:9px;font-size:13.5px;font-weight:700;text-decoration:none;white-space:nowrap}
+.row .dl{min-height:44px;display:inline-flex;align-items:center;justify-content:center;padding:9px 14px;background:var(--accent);color:#fff;border-radius:9px;font-size:13.5px;font-weight:700;text-decoration:none;white-space:nowrap}
 .row .dl[disabled]{background:#D8CFC4;pointer-events:none}
 .spin{width:18px;height:18px;border:2.5px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:sp .7s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
 .row .errtxt{color:var(--err);font-size:12.5px}
 #footer{display:none;margin-top:18px;gap:10px;flex-wrap:wrap}
 #footer.show{display:flex}
-#footer button{flex:1;min-width:150px;padding:13px;border-radius:11px;font-size:15px;font-weight:700;border:0;cursor:pointer}
+#footer button{flex:1;min-width:150px;min-height:44px;padding:13px;border-radius:11px;font-size:15px;font-weight:700;border:0;cursor:pointer}
 #zipbtn{background:var(--ink);color:#fff}
 #clearbtn{background:transparent;color:var(--muted);border:1px solid var(--border)}
 #summary{margin-top:14px;text-align:center;color:var(--muted);font-size:13.5px;font-variant-numeric:tabular-nums}
