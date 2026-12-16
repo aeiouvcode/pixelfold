@@ -175,6 +175,10 @@ var files=[],seq=0,busy=false;
 window.__pixelfold_results=[];
 function fmtSize(n){if(n<1024)return n+" B";if(n<1048576)return (n/1024).toFixed(1)+" KB";return (n/1048576).toFixed(2)+" MB"}
 function isHeic(f){return /\.hei[cf]$/i.test(f.name)||/hei[cf]/i.test(f.type)}
+// A source that is already lossy-compressed: re-encoding it at a fixed quality can
+// produce a bigger file than the one that went in, so the quality is chosen per file.
+function isLossySource(f){var n=(f.name||'')+' '+(f.type||'');return /hei[cf]/i.test(n)||/webp/i.test(n)||/jpe?g/i.test(n)}
+function srcLabel(f){var n=(f.name||'')+' '+(f.type||'');if(/hei[cf]/i.test(n))return 'HEIC';if(/webp/i.test(n))return 'WebP';if(/jpe?g/i.test(n))return 'JPEG';if(/png/i.test(n))return 'PNG';if(/gif/i.test(n))return 'GIF';return 'image'}
 function extOf(m){return m==='image/png'?'png':m==='image/webp'?'webp':'jpg'}
 function baseName(n){return n.replace(/\.[^.]+$/,'')}
 function addFiles(listLike){
@@ -256,6 +260,17 @@ function process(rec){
       return qs;
     }
     function encodeAt(q){return encodeCanvas(bmp,mime,q,dims.w,dims.h)}
+    // JPG has no alpha channel: a transparent PNG drawn onto the white-filled canvas
+    // loses its transparency silently. Sample the bitmap so the row can say so.
+    function hasTransparency(){
+      var n=(rec.file.name||'')+' '+(rec.file.type||'');
+      if(!/png/i.test(n))return Promise.resolve(false);
+      var c=document.createElement('canvas'),w=Math.min(256,bmp.width||256),h=Math.max(1,Math.round((bmp.height||256)*w/(bmp.width||256)));
+      c.width=w;c.height=h;var x=c.getContext('2d');x.clearRect(0,0,w,h);x.drawImage(bmp,0,0,w,h);
+      var d=x.getImageData(0,0,w,h).data;
+      for(var i=3;i<d.length;i+=4){if(d[i]<250)return Promise.resolve(true)}
+      return Promise.resolve(false);
+    }
     // A HEIC file is already efficiently encoded, so re-encoding it at a fixed
     // quality can produce a file several times larger than the one that went in.
     // For lossy output with no target size, use the highest quality that still
@@ -309,14 +324,16 @@ function process(rec){
         return fitLoop(round+1);
       });
     }
-    var heicSource=isHeic(rec.file),inSize0=rec.file.size;
-    var sourceFit=(heicSource&&goal<=0&&mime!=='image/png');
+    var heicSource=isHeic(rec.file),lossySource=isLossySource(rec.file),inSize0=rec.file.size;
+    var sourceFit=(lossySource&&goal<=0&&mime!=='image/png');
     var chosen=sourceFit?chooseQualityForSource(inSize0).then(function(r){
       if(r.noFit){rec.fit='none';return probeOtherFormat(r)}
       rec.fit='fitted';
       return r;
     }):Promise.resolve(null);
-    return chosen.then(function(c){return c||fitLoop(0)}).then(function(r){
+    var alphaProbe=(mime==='image/jpeg')?hasTransparency():Promise.resolve(false);
+    return Promise.all([chosen.then(function(c){return c||fitLoop(0)}),alphaProbe]).then(function(both){
+      var r=both[0];rec.alphaLost=both[1]&&mime==='image/jpeg';
       if(!r.blob)throw new Error('encode failed');
       if(bmp.close)bmp.close();
       var inSize=rec.file.size,outSize=r.blob.size;
@@ -333,22 +350,25 @@ function process(rec){
       if(rec.fit==='fitted'&&r.q<qUser)extra+=' auto';
       var cls=saved?'saved':(rec.fit==='none'?'plain':'worse');
       var pctTxt=saved?' (-'+Math.abs(pct)+'%)':(rec.fit==='none'?'':' (+'+Math.abs(pct)+'%)');
-      var note='';
-      if(rec.fit===null&&heicSource&&goal>0&&mime!=='image/png'&&outSize>inSize){
+      var notes=[],src=srcLabel(rec.file);
+      if(rec.fit===null&&lossySource&&goal>0&&mime!=='image/png'&&outSize>inSize){
         // Target-size mode aimed at a ceiling above the source: the output can
         // only grow, and the reason is the format, not the settings.
         var goalLabel=goalSel.options[goalSel.selectedIndex].text;
-        note='Your target ('+goalLabel+') is above the '+fmtSize(inSize)+' original, and '+ext+' is less efficient than HEIC, so no '+ext+' setting comes out smaller than this file. Keeping the HEIC is smaller.';
+        notes.push('Your target ('+goalLabel+') is above the '+fmtSize(inSize)+' original, and re-encoding at any quality makes a bigger '+ext+' than the file you started with. Keeping the original is smaller.');
       }
       if(rec.fit==='none'){
-        note='No '+ext+' quality gets this HEIC under '+fmtSize(inSize)+'. The smallest is '+fmtSize(outSize)+' at q'+Math.round(r.q*100);
+        var nf='No '+ext+' quality gets this '+src+' under '+fmtSize(inSize)+'. The smallest is '+fmtSize(outSize)+' at q'+Math.round(r.q*100);
         if(r.alt){
           var altName=extOf(r.alt.mime).toUpperCase();
-          note+=r.alt.size<=inSize
+          nf+=r.alt.size<=inSize
             ?', but '+altName+' at q'+Math.round(r.alt.q*100)+' gives '+fmtSize(r.alt.size)+', which is under the original. Switch the output format to '+altName+' for a smaller file.'
-            :', and '+altName+' at q'+Math.round(r.alt.q*100)+' gives '+fmtSize(r.alt.size)+', also bigger. This HEIC is already the smallest file.';
+            :', and '+altName+' at q'+Math.round(r.alt.q*100)+' gives '+fmtSize(r.alt.size)+', also bigger. The original is already the smallest file.';
         }
+        notes.push(nf);
       }
+      if(rec.alphaLost)notes.push('This PNG has transparent areas, and '+ext+' has no alpha channel, so they were filled white. Choose PNG or WebP to keep the transparency.');
+      var note=notes.join(' ');
       rec.stats.innerHTML=fmtSize(inSize)+' &rarr; <b class="'+cls+'">'+fmtSize(outSize)+'</b>'+pctTxt+' &middot; '+ext+' &middot; '+dims.w+'&times;'+dims.h+extra;
       if(rec.noteEl){rec.noteEl.remove();rec.noteEl=null}
       if(note){var nd=document.createElement('div');nd.className='rownote';nd.textContent=note;rec.row.insertAdjacentElement('afterend',nd);rec.noteEl=nd}
