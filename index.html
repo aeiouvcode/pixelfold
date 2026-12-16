@@ -390,6 +390,9 @@ function process(rec){
       var saved=outSize<inSize;
       var extra='';
       if(mime!=='image/png')extra=' &middot; q'+Math.round(r.q*100);
+      // A quality at the slider's floor is a fact about the control, not a claim about the
+      // picture: say which setting it is so "q40" is not a number from nowhere.
+      if(mime!=='image/png'&&Math.round(r.q*100)<=parseInt(qual.min,10))extra+=' (lowest setting)';
       if(mime==='image/png'&&goal>0)extra=' &middot; PNG is lossless, target ignored';
       var ext=extOf(mime).toUpperCase();
       if(rec.fit==='fitted'&&r.q<qUser)extra+=' auto';
