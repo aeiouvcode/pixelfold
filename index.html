@@ -24,6 +24,8 @@ h1{font-size:clamp(24px,5.4vw,34px);font-weight:800;letter-spacing:-.01em;margin
 #drop .kinds{color:var(--muted);font-size:13.5px;margin-top:6px}
 #browse{display:inline-block;min-height:44px;margin-top:16px;padding:11px 26px;background:var(--accent);color:#fff;border-radius:10px;font-weight:700;font-size:15px;border:0;cursor:pointer}
 #drop p.tip{color:var(--muted);font-size:12.5px;margin-top:12px}
+#stopbtn{display:block;margin:8px auto 0;min-height:44px;padding:13px 22px;border-radius:11px;font-size:15px;font-weight:700;cursor:pointer;background:transparent;color:var(--ink);border:1px solid #C9BFB2}
+#stopbtn[hidden]{display:none}
 #zipbtn2{display:block;margin:10px auto 0;min-height:44px;padding:13px 22px;border-radius:11px;font-size:15px;font-weight:700;border:0;cursor:pointer;background:var(--ink);color:#fff}
 #zipbtn2[hidden]{display:none}
 #controls{display:none;margin-top:18px;background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px;gap:14px;flex-wrap:wrap;align-items:center}
@@ -61,8 +63,6 @@ h1{font-size:clamp(24px,5.4vw,34px);font-weight:800;letter-spacing:-.01em;margin
 #footer #zipbtn{flex:1 1 auto;min-width:0}
 #zipbtn{background:var(--ink);color:#fff}
 #clearbtn{background:transparent;color:var(--muted);border:1px solid var(--border)}
-#stopbtn{background:transparent;color:var(--ink);border:1px solid #C9BFB2}
-#stopbtn[hidden]{display:none}
 body.hasbar{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
 #resultbar{display:none}
 #resultbar.show{display:block;position:sticky;bottom:0;z-index:5;background:var(--bg);padding:8px 0 calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--border)}
@@ -97,6 +97,7 @@ footer.site{margin-top:48px;text-align:center;color:var(--muted);font-size:12.5p
 <div class="kinds" id="dropkinds">HEIC &middot; PNG &middot; JPG &middot; WebP &middot; GIF &mdash; one or a hundred</div>
 <button id="browse" type="button">Browse files</button>
 <button id="zipbtn2" type="button" hidden>Download all as .zip</button>
+<button id="stopbtn" type="button" hidden>Stop</button>
 <p class="tip">or paste from your clipboard &middot; GIF converts as its first frame</p>
 <input type="file" id="filein" accept=".heic,.heif,.png,.jpg,.jpeg,.webp,.gif,image/*" multiple hidden>
 </div>
@@ -119,7 +120,6 @@ footer.site{margin-top:48px;text-align:center;color:var(--muted);font-size:12.5p
 <div id="resultbar">
 <div id="footer">
 <button id="zipbtn" type="button">Download all as .zip</button>
-<button id="stopbtn" type="button" hidden>Stop</button>
 </div>
 </div>
 
@@ -543,10 +543,9 @@ function updateBar(){
   for(i=0;i<files.length;i++){var st=files[i].status;if(st==='queued'||st==='working'){working=true;break}}
   var zip2=document.getElementById('zipbtn2');
   zip2.hidden=!show;
-  // While work runs the bar is the only place Stop can live, so it pins even with the drop zone
-  // in view. When the batch is idle the bar waits until the drop zone is scrolled away, so at rest
-  // nothing sits under it.
-  resultbar.classList.toggle('show',show&&(working||!dropVisible));
+  // One rule, no exception: the bar pins only once the drop zone is out of view. Stop lives in the
+  // drop zone while work runs, so nothing ever needs the bar on screen while the drop zone is.
+  resultbar.classList.toggle('show',show&&!dropVisible);
   document.body.classList.toggle('hasbar',show);
 }
 function updateZipLabel(){
