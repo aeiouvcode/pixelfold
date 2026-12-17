@@ -61,6 +61,7 @@ h1{font-size:clamp(24px,5.4vw,34px);font-weight:800;letter-spacing:-.01em;margin
 #clearbtn{background:transparent;color:var(--muted);border:1px solid var(--border)}
 #stopbtn{background:transparent;color:var(--ink);border:1px solid #C9BFB2}
 #stopbtn[hidden]{display:none}
+body.hasbar{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
 #resultbar{display:none}
 #resultbar.show{display:block;position:sticky;bottom:0;z-index:5;background:var(--bg);padding:8px 0 calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--border)}
 #resultbar #footer{gap:8px}
@@ -237,7 +238,7 @@ function addFiles(listLike){
     var rec={id:++seq,file:f,status:'queued',row:null};
     files.push(rec);renderRow(rec);added=true;
   }
-  if(added){controls.classList.add('show');resultbar.classList.add('show');destnote.classList.add('show');updateDrop();pump();}
+  if(added){document.body.classList.add('hasbar');controls.classList.add('show');resultbar.classList.add('show');destnote.classList.add('show');updateDrop();pump();}
 }
 function renderRow(rec){
   var row=document.createElement('div');row.className='row';row.dataset.id=rec.id;row.dataset.status='queued';
@@ -584,7 +585,7 @@ document.getElementById('clearbtn').addEventListener('click',function(){
   stopWork();
   for(var i=0;i<files.length;i++){if(files[i].url)URL.revokeObjectURL(files[i].url)}
   files=[];window.__pixelfold_results=[];list.innerHTML='';summary.textContent='';
-  controls.classList.remove('show');resultbar.classList.remove('show');destnote.classList.remove('show');updateStop();updateDrop();
+  document.body.classList.remove('hasbar');controls.classList.remove('show');resultbar.classList.remove('show');destnote.classList.remove('show');updateStop();updateDrop();
 });
 document.getElementById('zipbtn').addEventListener('click',function(){
   var zip=new JSZip(),n=0;
