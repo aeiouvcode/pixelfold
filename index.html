@@ -24,6 +24,8 @@ h1{font-size:clamp(24px,5.4vw,34px);font-weight:800;letter-spacing:-.01em;margin
 #drop .kinds{color:var(--muted);font-size:13.5px;margin-top:6px}
 #browse{display:inline-block;min-height:44px;margin-top:16px;padding:11px 26px;background:var(--accent);color:#fff;border-radius:10px;font-weight:700;font-size:15px;border:0;cursor:pointer}
 #drop p.tip{color:var(--muted);font-size:12.5px;margin-top:12px}
+#zipbtn2{display:block;margin:10px auto 0;min-height:44px;padding:13px 22px;border-radius:11px;font-size:15px;font-weight:700;border:0;cursor:pointer;background:var(--ink);color:#fff}
+#zipbtn2[hidden]{display:none}
 #controls{display:none;margin-top:18px;background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px;gap:14px;flex-wrap:wrap;align-items:center}
 #controls.show{display:flex}
 .ctl{display:flex;flex-direction:column;gap:4px;flex:1;min-width:130px}
@@ -94,6 +96,7 @@ footer.site{margin-top:48px;text-align:center;color:var(--muted);font-size:12.5p
 <div class="big" id="dropbig">Drop your images here</div>
 <div class="kinds" id="dropkinds">HEIC &middot; PNG &middot; JPG &middot; WebP &middot; GIF &mdash; one or a hundred</div>
 <button id="browse" type="button">Browse files</button>
+<button id="zipbtn2" type="button" hidden>Download all as .zip</button>
 <p class="tip">or paste from your clipboard &middot; GIF converts as its first frame</p>
 <input type="file" id="filein" accept=".heic,.heif,.png,.jpg,.jpeg,.webp,.gif,image/*" multiple hidden>
 </div>
@@ -238,7 +241,7 @@ function addFiles(listLike){
     var rec={id:++seq,file:f,status:'queued',row:null};
     files.push(rec);renderRow(rec);added=true;
   }
-  if(added){document.body.classList.add('hasbar');controls.classList.add('show');resultbar.classList.add('show');destnote.classList.add('show');updateDrop();pump();}
+  if(added){controls.classList.add('show');destnote.classList.add('show');updateDrop();updateBar();pump();}
 }
 function renderRow(rec){
   var row=document.createElement('div');row.className='row';row.dataset.id=rec.id;row.dataset.status='queued';
@@ -281,6 +284,7 @@ function updateStop(){
   var any=false;
   for(var i=0;i<files.length;i++){if(files[i].status==='queued'||files[i].status==='working'){any=true;break}}
   stopbtn.hidden=!any;
+  if(typeof updateBar==='function')updateBar();
 }
 function confirmSaved(rec,name){
   if(!rec.savedEl){
@@ -533,12 +537,26 @@ function updateDrop(){
   dropkinds.textContent=working?'converting now…':(stopped?'stopped':(errored&&!done?'could not be read':'all converted'));
   browse.textContent='Add more files';
 }
+var dropVisible=true;
+function updateBar(){
+  var show=files.length>0,working=false,i;
+  for(i=0;i<files.length;i++){var st=files[i].status;if(st==='queued'||st==='working'){working=true;break}}
+  var zip2=document.getElementById('zipbtn2');
+  zip2.hidden=!show;
+  // While work runs the bar is the only place Stop can live, so it pins even with the drop zone
+  // in view. When the batch is idle the bar waits until the drop zone is scrolled away, so at rest
+  // nothing sits under it.
+  resultbar.classList.toggle('show',show&&(working||!dropVisible));
+  document.body.classList.toggle('hasbar',show);
+}
 function updateZipLabel(){
   // The pinned control is also the sentence that says the batch is done, so the count
   // lives in its label rather than in a separate line the person has scrolled past.
   var n=0,i;
   for(i=0;i<files.length;i++)if(files[i].status==='done')n++;
-  zipbtn.textContent=n>1?('Download all '+n+' as .zip'):'Download as .zip';
+  var label=n>1?('Download all '+n+' as .zip'):'Download as .zip';
+  zipbtn.textContent=label;
+  var z2=document.getElementById('zipbtn2');if(z2)z2.textContent=label;
 }
 function updateSummary(){
   var done=0,tin=0,tout=0,nofit=0;
@@ -581,13 +599,16 @@ filein.addEventListener('change',function(){addFiles(filein.files);filein.value=
 drop.addEventListener('drop',function(e){if(e.dataTransfer)addFiles(e.dataTransfer.files)});
 document.addEventListener('paste',function(e){if(e.clipboardData&&e.clipboardData.files&&e.clipboardData.files.length)addFiles(e.clipboardData.files)});
 stopbtn.addEventListener('click',stopWork);
+if(window.IntersectionObserver){
+  new IntersectionObserver(function(es){dropVisible=es[0].isIntersecting;updateBar();},{threshold:0}).observe(document.getElementById('drop'));
+}
 document.getElementById('clearbtn').addEventListener('click',function(){
   stopWork();
   for(var i=0;i<files.length;i++){if(files[i].url)URL.revokeObjectURL(files[i].url)}
   files=[];window.__pixelfold_results=[];list.innerHTML='';summary.textContent='';
-  document.body.classList.remove('hasbar');controls.classList.remove('show');resultbar.classList.remove('show');destnote.classList.remove('show');updateStop();updateDrop();
+  controls.classList.remove('show');destnote.classList.remove('show');updateStop();updateDrop();updateBar();
 });
-document.getElementById('zipbtn').addEventListener('click',function(){
+function downloadZip(){
   var zip=new JSZip(),n=0;
   for(var i=0;i<files.length;i++){var f=files[i];if(f.status==='done'){zip.file(f.outName,f.blob);n++}}
   if(!n)return;
@@ -598,7 +619,9 @@ document.getElementById('zipbtn').addEventListener('click',function(){
     btn.textContent='Download all as .zip';
     window.__pixelfold_zip={count:n,size:blob.size};
   });
-});
+}
+zipbtn.addEventListener('click',downloadZip);
+document.getElementById('zipbtn2').addEventListener('click',downloadZip);
 window.__pixelfold={addFiles:addFiles,files:function(){return files}};
 })();
 </script>
