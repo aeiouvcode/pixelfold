@@ -87,8 +87,8 @@ footer.site{margin-top:48px;text-align:center;color:var(--muted);font-size:12.5p
 </header>
 
 <div id="drop" role="button" tabindex="0" aria-label="Add images">
-<div class="big">Drop your images here</div>
-<div class="kinds">HEIC &middot; PNG &middot; JPG &middot; WebP &middot; GIF &mdash; one or a hundred</div>
+<div class="big" id="dropbig">Drop your images here</div>
+<div class="kinds" id="dropkinds">HEIC &middot; PNG &middot; JPG &middot; WebP &middot; GIF &mdash; one or a hundred</div>
 <button id="browse" type="button">Browse files</button>
 <p class="tip">or paste from your clipboard &middot; GIF converts as its first frame</p>
 <input type="file" id="filein" accept=".heic,.heif,.png,.jpg,.jpeg,.webp,.gif,image/*" multiple hidden>
@@ -106,7 +106,7 @@ footer.site{margin-top:48px;text-align:center;color:var(--muted);font-size:12.5p
 </div>
 
 <div id="list"></div>
-<div id="destnote">Saved files keep the name shown here. Where they land is up to your browser.</div>
+<div id="destnote">Saved files keep the name shown here and go to your Downloads folder. Where that folder lives depends on your browser.</div>
 <div id="footer">
 <button id="zipbtn" type="button">Download all as .zip</button>
 <button id="stopbtn" type="button" hidden>Stop</button>
@@ -179,7 +179,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 "use strict";
 var drop=document.getElementById('drop'),filein=document.getElementById('filein'),
 list=document.getElementById('list'),controls=document.getElementById('controls'),
-footer=document.getElementById('footer'),summary=document.getElementById('summary'),destnote=document.getElementById('destnote'),stopbtn=document.getElementById('stopbtn'),
+footer=document.getElementById('footer'),summary=document.getElementById('summary'),destnote=document.getElementById('destnote'),stopbtn=document.getElementById('stopbtn'),dropbig=document.getElementById('dropbig'),dropkinds=document.getElementById('dropkinds'),browse=document.getElementById('browse'),
 fmt=document.getElementById('fmt'),qual=document.getElementById('qual'),qval=document.getElementById('qval'),
 maxdim=document.getElementById('maxdim'),goalSel=document.getElementById('goal');
 var files=[],seq=0,busy=false,fmtTouched=false;
@@ -232,7 +232,7 @@ function addFiles(listLike){
     var rec={id:++seq,file:f,status:'queued',row:null};
     files.push(rec);renderRow(rec);added=true;
   }
-  if(added){controls.classList.add('show');footer.classList.add('show');destnote.classList.add('show');pump();}
+  if(added){controls.classList.add('show');footer.classList.add('show');destnote.classList.add('show');updateDrop();pump();}
 }
 function renderRow(rec){
   var row=document.createElement('div');row.className='row';row.dataset.id=rec.id;row.dataset.status='queued';
@@ -269,7 +269,7 @@ function stopWork(){
       f.stats.textContent=f.stats.textContent.replace(/ · (decoding HEIC…|reading…|compressing…)$/,'')+' · stopping…';
     }
   }
-  updateStop();updateSummary();
+  updateStop();updateDrop();updateSummary();
 }
 function updateStop(){
   var any=false;
@@ -285,8 +285,8 @@ function confirmSaved(rec,name){
 }
 function pump(){if(busy)return;var next=null;
   for(var i=0;i<files.length;i++){if(files[i].status==='queued'){next=files[i];break}}
-  if(!next){updateStop();updateSummary();return}
-  busy=true;updateStop();
+  if(!next){updateStop();updateDrop();updateSummary();return}
+  busy=true;updateStop();updateDrop();
   process(next).then(function(){busy=false;pump()},function(){busy=false;pump()});
 }
 function decodeToBitmap(rec){
@@ -480,7 +480,7 @@ function process(rec){
         rec.act.classList.add('stack');rec.row.classList.add('stackrow');
       }
       rec.spin.style.display='none';
-      rec.status='done';rec.row.dataset.status='done';
+      rec.status='done';rec.row.dataset.status='done';updateDrop();
       window.__pixelfold_results.push({name:rec.file.name,inSize:inSize,inType:rec.file.type||(isHeic(rec.file)?'heic':'?'),outSize:outSize,outType:mime,w:w,h:h,outW:dims.w,outH:dims.h,q:r.q,fit:rec.fit||null,alt:r.alt||null,ms:Math.round(performance.now()-t0),status:'done'});
       updateSummary();
     });
@@ -489,7 +489,7 @@ function process(rec){
     if(e===STOPPED){
       rec.status='stopped';rec.row.dataset.status='stopped';rec.spin.style.display='none';
       rec.stats.textContent=base+' · stopped. Change a setting to convert it.';
-      updateStop();updateSummary();
+      updateStop();updateDrop();updateSummary();
       return;
     }
     rec.status='error';rec.row.dataset.status='error';rec.spin.style.display='none';
@@ -505,6 +505,27 @@ function dedupeName(name,self){
   var b=name.replace(/\.[^.]+$/,''),e=name.slice(b.length),n=2,c;
   while(taken[c=b+'-'+n+e])n++;
   return c;
+}
+function updateDrop(){
+  // Once a file is in, the page's biggest element should stop asking for one: it says how many
+  // it has and what it is doing with them. It goes back to the invitation when the list is empty.
+  if(!files.length){
+    dropbig.textContent='Drop your images here';
+    dropkinds.innerHTML='HEIC &middot; PNG &middot; JPG &middot; WebP &middot; GIF &mdash; one or a hundred';
+    browse.textContent='Browse files';
+    return;
+  }
+  var n=files.length,working=0,done=0,stopped=0,errored=0,i;
+  for(i=0;i<files.length;i++){
+    var st=files[i].status;
+    if(st==='working'||st==='queued')working++;
+    else if(st==='done')done++;
+    else if(st==='stopped')stopped++;
+    else if(st==='error')errored++;
+  }
+  dropbig.textContent=n+(n===1?' image added':' images added');
+  dropkinds.textContent=working?'converting now…':(stopped?'stopped':(errored&&!done?'could not be read':'all converted'));
+  browse.textContent='Add more files';
 }
 function updateSummary(){
   var done=0,tin=0,tout=0,nofit=0;
@@ -550,7 +571,7 @@ document.getElementById('clearbtn').addEventListener('click',function(){
   stopWork();
   for(var i=0;i<files.length;i++){if(files[i].url)URL.revokeObjectURL(files[i].url)}
   files=[];window.__pixelfold_results=[];list.innerHTML='';summary.textContent='';
-  controls.classList.remove('show');footer.classList.remove('show');destnote.classList.remove('show');updateStop();
+  controls.classList.remove('show');footer.classList.remove('show');destnote.classList.remove('show');updateStop();updateDrop();
 });
 document.getElementById('zipbtn').addEventListener('click',function(){
   var zip=new JSZip(),n=0;
