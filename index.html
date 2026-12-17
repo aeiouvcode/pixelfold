@@ -534,7 +534,14 @@ function updateDrop(){
     else if(st==='error')errored++;
   }
   dropbig.textContent=n+(n===1?' image added':' images added');
-  dropkinds.textContent=working?'converting now…':(stopped?'stopped':(errored&&!done?'could not be read':'all converted'));
+  // The drop zone is the biggest thing on the page and the only status a person sees without
+  // scrolling, so it must not say "all converted" over a batch where something failed.
+  var mixed=errored&&done;
+  dropkinds.textContent=working?'converting now…'
+    :stopped?'stopped'
+    :errored&&!done?'could not be read'
+    :mixed?(done+' converted · '+errored+' could not be read')
+    :'all converted';
   browse.textContent='Add more files';
 }
 var dropVisible=true;
@@ -557,9 +564,12 @@ function updateBar(){
 function updateZipLabel(){
   // The pinned control is also the sentence that says the batch is done, so the count
   // lives in its label rather than in a separate line the person has scrolled past.
-  var n=0,i;
-  for(i=0;i<files.length;i++)if(files[i].status==='done')n++;
-  var label=n>1?('Download all '+n+' as .zip'):'Download as .zip';
+  var n=0,bad=0,i;
+  for(i=0;i<files.length;i++){if(files[i].status==='done')n++;else if(files[i].status==='error')bad++}
+  // "All" only when it is all of them. With failures in the batch the count does the work instead,
+  // because at 320 the first failed row sits well below the fold and the label is what gets read.
+  var label=bad>0?('Download '+n+' of '+files.length+' as .zip')
+           :n>1?('Download all '+n+' as .zip'):'Download as .zip';
   zipbtn.textContent=label;
   // Same rule as the drop-zone copy: while any file is still converting the archive would hold only
   // the finished ones under a label that says "all", so it is not offered - the only action mid-run
@@ -570,8 +580,9 @@ function updateZipLabel(){
 function updateSummary(){
   var done=0,tin=0,tout=0,nofit=0;
   for(var i=0;i<files.length;i++){var f=files[i];if(f.status==='done'){done++;tin+=f.file.size;tout+=f.blob.size;if(f.fit==='none')nofit++}}
+  var bad=0;for(var j=0;j<files.length;j++)if(files[j].status==='error')bad++;
   if(done>0){var pct=Math.round((1-tout/tin)*100);
-    summary.textContent=done+' of '+files.length+' converted · '+fmtSize(tin)+' → '+fmtSize(tout)+' ('+(pct>=0?'-':'+')+Math.abs(pct)+'%)'+(nofit?' · '+nofit+(nofit===1?' file was':' files were')+' already smaller than any re-encode':'');
+    summary.textContent=done+' of '+files.length+' converted'+(bad?' · '+bad+' failed':'')+' · '+fmtSize(tin)+' → '+fmtSize(tout)+' ('+(pct>=0?'-':'+')+Math.abs(pct)+'%)'+(nofit?' · '+nofit+(nofit===1?' file was':' files were')+' already smaller than any re-encode':'');
   }else summary.textContent='';
   updateZipLabel();
 }
