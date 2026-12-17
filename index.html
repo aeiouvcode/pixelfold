@@ -70,6 +70,7 @@ body.hasbar{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
 #resultbar.show{display:block;position:sticky;bottom:0;z-index:5;background:var(--bg);padding:8px 0 calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--border)}
 #resultbar #footer{gap:8px}
 #clearbtn{display:block;width:100%;margin-top:10px;min-height:44px;padding:13px;border-radius:11px;font-size:15px;font-weight:700;border:1px solid var(--border);cursor:pointer}
+#clearbtn[hidden]{display:none}
 #summary{margin-top:14px;text-align:center;color:var(--muted);font-size:13.5px;font-variant-numeric:tabular-nums}
 section.seo{max-width:640px;margin:44px auto 0}
 section.seo h2{font-size:20px;font-weight:800;margin:30px 0 8px}
@@ -201,7 +202,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 "use strict";
 var drop=document.getElementById('drop'),filein=document.getElementById('filein'),
 list=document.getElementById('list'),controls=document.getElementById('controls'),
-footer=document.getElementById('footer'),resultbar=document.getElementById('resultbar'),zipbtn=document.getElementById('zipbtn'),summary=document.getElementById('summary'),destnote=document.getElementById('destnote'),stopbtn=document.getElementById('stopbtn'),dropbig=document.getElementById('dropbig'),dropkinds=document.getElementById('dropkinds'),dropwhy=document.getElementById('dropwhy'),browse=document.getElementById('browse'),
+footer=document.getElementById('footer'),resultbar=document.getElementById('resultbar'),zipbtn=document.getElementById('zipbtn'),summary=document.getElementById('summary'),destnote=document.getElementById('destnote'),stopbtn=document.getElementById('stopbtn'),dropbig=document.getElementById('dropbig'),dropkinds=document.getElementById('dropkinds'),dropwhy=document.getElementById('dropwhy'),clearbtn=document.getElementById('clearbtn'),browse=document.getElementById('browse'),
 fmt=document.getElementById('fmt'),qual=document.getElementById('qual'),qval=document.getElementById('qval'),
 maxdim=document.getElementById('maxdim'),goalSel=document.getElementById('goal');
 var files=[],seq=0,busy=false,fmtTouched=false;
@@ -576,6 +577,9 @@ function updateBar(){
   // One rule, no exception: the bar pins only once the drop zone is out of view. Stop lives in the
   // drop zone while work runs, so nothing ever needs the bar on screen while the drop zone is.
   resultbar.classList.toggle('show',show&&!dropVisible);
+  // Clear is offered with nothing to act on otherwise, the same defect as a download control with
+  // nothing to download. One place, where every status change passes.
+  clearbtn.hidden=!show;
   document.body.classList.toggle('hasbar',show);
 }
 function updateZipLabel(){
