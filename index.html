@@ -54,14 +54,17 @@ h1{font-size:clamp(24px,5.4vw,34px);font-weight:800;letter-spacing:-.01em;margin
 .spin{width:18px;height:18px;border:2.5px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:sp .7s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
 .row .errtxt{color:var(--err);font-size:12.5px}
-#footer{display:none;margin-top:18px;gap:10px;flex-wrap:wrap}
-#footer.show{display:flex}
+#footer{display:flex;gap:10px;flex-wrap:wrap}
 #footer button{flex:1;min-width:120px;min-height:44px;padding:13px;border-radius:11px;font-size:15px;font-weight:700;border:0;cursor:pointer}
-#footer #zipbtn{flex:1 1 100%;min-width:100%}
+#footer #zipbtn{flex:1 1 auto;min-width:0}
 #zipbtn{background:var(--ink);color:#fff}
 #clearbtn{background:transparent;color:var(--muted);border:1px solid var(--border)}
 #stopbtn{background:transparent;color:var(--ink);border:1px solid #C9BFB2}
 #stopbtn[hidden]{display:none}
+#resultbar{display:none}
+#resultbar.show{display:block;position:sticky;bottom:0;z-index:5;background:var(--bg);padding:8px 0 calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--border)}
+#resultbar #footer{gap:8px}
+#clearbtn{display:block;width:100%;margin-top:10px;min-height:44px;padding:13px;border-radius:11px;font-size:15px;font-weight:700;border:1px solid var(--border);cursor:pointer}
 #summary{margin-top:14px;text-align:center;color:var(--muted);font-size:13.5px;font-variant-numeric:tabular-nums}
 section.seo{max-width:640px;margin:44px auto 0}
 section.seo h2{font-size:20px;font-weight:800;margin:30px 0 8px}
@@ -107,12 +110,14 @@ footer.site{margin-top:48px;text-align:center;color:var(--muted);font-size:12.5p
 
 <div id="list"></div>
 <div id="destnote">Saved files go to your Downloads folder, named as shown. Where that folder lives depends on your browser.</div>
+<div id="summary"></div>
+<button id="clearbtn" type="button">Clear</button>
+<div id="resultbar">
 <div id="footer">
 <button id="zipbtn" type="button">Download all as .zip</button>
 <button id="stopbtn" type="button" hidden>Stop</button>
-<button id="clearbtn" type="button">Clear</button>
 </div>
-<div id="summary"></div>
+</div>
 
 <section class="seo">
 <h2>How to convert HEIC to JPG</h2>
@@ -179,7 +184,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 "use strict";
 var drop=document.getElementById('drop'),filein=document.getElementById('filein'),
 list=document.getElementById('list'),controls=document.getElementById('controls'),
-footer=document.getElementById('footer'),summary=document.getElementById('summary'),destnote=document.getElementById('destnote'),stopbtn=document.getElementById('stopbtn'),dropbig=document.getElementById('dropbig'),dropkinds=document.getElementById('dropkinds'),browse=document.getElementById('browse'),
+footer=document.getElementById('footer'),resultbar=document.getElementById('resultbar'),zipbtn=document.getElementById('zipbtn'),summary=document.getElementById('summary'),destnote=document.getElementById('destnote'),stopbtn=document.getElementById('stopbtn'),dropbig=document.getElementById('dropbig'),dropkinds=document.getElementById('dropkinds'),browse=document.getElementById('browse'),
 fmt=document.getElementById('fmt'),qual=document.getElementById('qual'),qval=document.getElementById('qval'),
 maxdim=document.getElementById('maxdim'),goalSel=document.getElementById('goal');
 var files=[],seq=0,busy=false,fmtTouched=false;
@@ -232,7 +237,7 @@ function addFiles(listLike){
     var rec={id:++seq,file:f,status:'queued',row:null};
     files.push(rec);renderRow(rec);added=true;
   }
-  if(added){controls.classList.add('show');footer.classList.add('show');destnote.classList.add('show');updateDrop();pump();}
+  if(added){controls.classList.add('show');resultbar.classList.add('show');destnote.classList.add('show');updateDrop();pump();}
 }
 function renderRow(rec){
   var row=document.createElement('div');row.className='row';row.dataset.id=rec.id;row.dataset.status='queued';
@@ -527,12 +532,20 @@ function updateDrop(){
   dropkinds.textContent=working?'converting now…':(stopped?'stopped':(errored&&!done?'could not be read':'all converted'));
   browse.textContent='Add more files';
 }
+function updateZipLabel(){
+  // The pinned control is also the sentence that says the batch is done, so the count
+  // lives in its label rather than in a separate line the person has scrolled past.
+  var n=0,i;
+  for(i=0;i<files.length;i++)if(files[i].status==='done')n++;
+  zipbtn.textContent=n>1?('Download all '+n+' as .zip'):'Download as .zip';
+}
 function updateSummary(){
   var done=0,tin=0,tout=0,nofit=0;
   for(var i=0;i<files.length;i++){var f=files[i];if(f.status==='done'){done++;tin+=f.file.size;tout+=f.blob.size;if(f.fit==='none')nofit++}}
   if(done>0){var pct=Math.round((1-tout/tin)*100);
     summary.textContent=done+' of '+files.length+' converted · '+fmtSize(tin)+' → '+fmtSize(tout)+' ('+(pct>=0?'-':'+')+Math.abs(pct)+'%)'+(nofit?' · '+nofit+(nofit===1?' file was':' files were')+' already smaller than any re-encode':'');
   }else summary.textContent='';
+  updateZipLabel();
 }
 function reprocessAll(){
   window.__pixelfold_results=[];
@@ -571,7 +584,7 @@ document.getElementById('clearbtn').addEventListener('click',function(){
   stopWork();
   for(var i=0;i<files.length;i++){if(files[i].url)URL.revokeObjectURL(files[i].url)}
   files=[];window.__pixelfold_results=[];list.innerHTML='';summary.textContent='';
-  controls.classList.remove('show');footer.classList.remove('show');destnote.classList.remove('show');updateStop();updateDrop();
+  controls.classList.remove('show');resultbar.classList.remove('show');destnote.classList.remove('show');updateStop();updateDrop();
 });
 document.getElementById('zipbtn').addEventListener('click',function(){
   var zip=new JSZip(),n=0;
