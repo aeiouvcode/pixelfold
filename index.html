@@ -542,7 +542,13 @@ function updateBar(){
   var show=files.length>0,working=false,i;
   for(i=0;i<files.length;i++){var st=files[i].status;if(st==='queued'||st==='working'){working=true;break}}
   var zip2=document.getElementById('zipbtn2');
-  zip2.hidden=!show;
+  var ready=0,i2;
+  for(i2=0;i2<files.length;i2++)if(files[i2].status==='done')ready++;
+  zip2.hidden=!(show&&!working&&ready>0);
+  // While any file is still converting the archive would hold only the finished ones under a label
+  // that says "all", so neither copy is offered - mid-run the only action is Stop. Scrolling the bar
+  // into view must not put a partial archive back on screen.
+  zipbtn.hidden=working||ready===0;
   // One rule, no exception: the bar pins only once the drop zone is out of view. Stop lives in the
   // drop zone while work runs, so nothing ever needs the bar on screen while the drop zone is.
   resultbar.classList.toggle('show',show&&!dropVisible);
@@ -555,6 +561,10 @@ function updateZipLabel(){
   for(i=0;i<files.length;i++)if(files[i].status==='done')n++;
   var label=n>1?('Download all '+n+' as .zip'):'Download as .zip';
   zipbtn.textContent=label;
+  // Same rule as the drop-zone copy: while any file is still converting the archive would hold only
+  // the finished ones under a label that says "all", so it is not offered - the only action mid-run
+  // is Stop. Scrolling the bar into view must not put a partial archive back on screen.
+
   var z2=document.getElementById('zipbtn2');if(z2)z2.textContent=label;
 }
 function updateSummary(){
