@@ -539,7 +539,7 @@ function updateDrop(){
   var mixed=errored&&done;
   dropkinds.textContent=working?'converting now…'
     :stopped?'stopped'
-    :errored&&!done?'could not be read'
+    :errored&&!done?('0 of '+n+' converted · nothing was saved')
     :mixed?(done+' converted · '+errored+' could not be read')
     :'all converted';
   browse.textContent='Add more files';
@@ -583,10 +583,6 @@ function updateSummary(){
   var bad=0;for(var j=0;j<files.length;j++)if(files[j].status==='error')bad++;
   if(done>0){var pct=Math.round((1-tout/tin)*100);
     summary.textContent=done+' of '+files.length+' converted'+(bad?' · '+bad+' failed':'')+' · '+fmtSize(tin)+' → '+fmtSize(tout)+' ('+(pct>=0?'-':'+')+Math.abs(pct)+'%)'+(nofit?' · '+nofit+(nofit===1?' file was':' files were')+' already smaller than any re-encode':'');
-  }else if(bad>0){
-    // Nothing converted: the summary is the only line worth reading on that screen, and an empty
-    // summary leaves the drop zone's one-line status to carry the whole failure on its own.
-    summary.textContent='0 of '+files.length+' converted · '+bad+' failed';
   }else summary.textContent='';
   updateZipLabel();
 }
